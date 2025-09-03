@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Socket.IO Handshake Test</title>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.smooth_marker_bouncing/leaflet.smooth_marker_bouncing.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    #map {
+      height: 350px;
+      width: 350px;
+      margin-top: 20px;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>Socket.IO Handshake Test</h1>
+  <input type="text" id="token" placeholder="Enter JWT token" style="width:300px;">
+  <button onclick="connectSocket()">Connect</button>
+  <div id="status"></div>
+  <div id="map"></div>
+  <script>
+    let socket;
+    let map;
+    let markers = [];
+
+    // Dummy data for points
+    const dummyPoints = [
+      { name: "Point 1", lat: 40.7128, lng: -74.0060 },
+      { name: "Point 2", lat: 34.0522, lng: -118.2437 },
+      { name: "Point 3", lat: 51.5074, lng: -0.1278 }
+    ];
+
+    // custom red marker icon
+    var redIcon = new L.Icon({
+      iconUrl: "https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png",
+      shadowUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png",
+      iconSize: [25, 41],
+      iconAnchor: [12, 41],
+      popupAnchor: [1, -34],
+      shadowSize: [41, 41]
+    });
+
+    var blueIcon = new L.Icon({
+      iconUrl: "https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-blue.png",
+      shadowUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png",
+      iconSize: [25, 41],
+      iconAnchor: [12, 41],
+      popupAnchor: [1, -34],
+      shadowSize: [41, 41]
+    });
+
+    function onMapUpdate() {
+      // This function will be called on map move/zoom events
+      const center = map.getCenter();
+      const zoom = map.getZoom();
+      const bounds = map.getBounds();
+
+      const northEast = bounds.getNorthEast();
+      const southWest = bounds.getSouthWest();
+
+      console.log('Map updated:', { center, zoom }, northEast, southWest);
+      // You can emit this info to the server or handle as needed
+      // Example: socket.emit('mapUpdate', { center, zoom });
+      if (socket && socket.connected) {
+        socket.emit('map:update', {
+          center: { lat: center.lat, lng: center.lng },
+          zoom,
+          bounds: {
+            northEast: { lat: northEast.lat, lng: northEast.lng },
+            southWest: { lat: southWest.lat, lng: southWest.lng }
+          }
+        });
+      }
+    }
+
+    function initMap() {
+      if (map) return;
+      map = L.map('map').setView([40.7128, -74.0060], 2);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors'
+      }).addTo(map);
+
+      // // Plot dummy points
+      // dummyPoints.forEach(point => {
+      //   const marker = L.marker([point.lat, point.lng]).addTo(map)
+      //     .bindPopup(point.name);
+      //   markers.push(marker);
+      // });
+
+
+      // Listen for map view changes and zoom events
+      map.on('moveend', onMapUpdate);
+      map.on('zoomend', onMapUpdate);
+    }
+
+    function connectSocket() {
+      const token = document.getElementById('token').value;
+      socket = io('http://localhost:3000', {
+        auth: { token }
+      });
+
+      socket.on('connect', () => {
+        document.getElementById('status').innerText = 'Connected: ' + socket.id;
+        initMap();
+      });
+
+      socket.on('disconnect', () => {
+        document.getElementById('status').innerText = 'Disconnected';
+      });
+
+      socket.on('msgToClient', (data) => {
+        alert('Received from server: ' + JSON.stringify(data));
+      });
+
+      socket.on("map:users", (data) => {
+        console.log("📍 Received users from backend:", data.users);
+
+        if (window.userLayer) {
+          map.removeLayer(window.userLayer);
+        }
+        window.userLayer = L.layerGroup().addTo(map);
+
+        // add markers
+        data.users.forEach(user => {
+          const marker = L.marker([user.lat, user.lng], { icon: redIcon })
+            .bindPopup(`<b>${user.name}</b><br>Status: ${user.status}`)
+            .addTo(window.userLayer);
+        });
+
+
+        L.marker([21.227384, 72.843225], { icon: blueIcon })
+          .bindPopup(`<b>ADMIN</b><br>Status: OINLINE`)
+          .addTo(window.userLayer);
+
+
+        // // Example: render on page
+        // const container = document.getElementById("users");
+        // container.innerHTML = "";
+        // data.users.forEach(user => {
+        //   const div = document.createElement("div");
+        //   div.textContent = `${user.name} (${user.lat}, ${user.lng}) - ${user.status}`;
+        //   container.appendChild(div);
+        // });
+      });
+    }
+
+
+  </script>
+</body>
+
+</html>
